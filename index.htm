@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Riepilogo Bolle da Controllo Dotazione</title>
+  <style>
+    body { font-family: Calibri, Arial, sans-serif; margin: 24px; background:#f7f7f9; color:#222; }
+    h1 { margin-bottom: 8px; }
+    .card { background:#fff; border:1px solid #ddd; border-radius:10px; padding:16px; margin-bottom:16px; }
+    .grid { display:grid; grid-template-columns: repeat(4,minmax(160px,1fr)); gap:10px; }
+    label { font-size: 13px; display:block; margin-bottom:4px; font-weight:600; }
+    input, textarea, button { font: inherit; padding:8px; }
+    input, textarea { width:100%; box-sizing:border-box; }
+    textarea { min-height: 120px; }
+    button { cursor:pointer; border:1px solid #aaa; border-radius:8px; background:#f0f0f0; }
+    button.primary { background:#0066d9; color:#fff; border-color:#0054b3; }
+    table { width:100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border:1px solid #ccc; padding:6px; }
+    th { background:#f0f3f9; }
+    .muted { color:#666; font-size:12px; }
+    .row-actions { display:flex; gap:8px; }
+    .office { white-space: pre-wrap; background:#fffef3; border:1px solid #ebdf9b; border-radius:8px; padding:12px; }
+  </style>
+</head>
+<body>
+  <h1>Inventari Lavanolo → Excel riepilogo bolle</h1>
+  <p class="muted">Inserisci righe inventario manualmente o da JSON, poi genera il file .xlsx con sezioni e formule in colonna K.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>Nome cliente (es. Plaza e de Russie)</label>
+        <input id="cliente" placeholder="Nome cliente" />
+      </div>
+      <div>
+        <label>Data inventario</label>
+        <input id="dataInventario" type="date" />
+      </div>
+      <div>
+        <label>Importa righe JSON</label>
+        <button id="btnLoadJson">Carica JSON</button>
+      </div>
+      <div>
+        <label>&nbsp;</label>
+        <button id="btnAdd">Aggiungi riga vuota</button>
+      </div>
+    </div>
+    <p class="muted">Formato riga JSON: {"descrizione":"...","dotaz":10,"esist":9,"diff":-1,"rd":null,"ad":2,"riconseg":3,"tratt":null,"nuova":12}</p>
+    <textarea id="jsonInput" placeholder='[ { "descrizione": "LENZUOLO...", "dotaz": 147, "esist": 115, "diff": -32, "rd": null, "ad": 153, "riconseg": 185, "tratt": null, "nuova": 300 } ]'></textarea>
+  </div>
+
+  <div class="card">
+    <table id="tbl">
+      <thead>
+        <tr>
+          <th>Descrizione</th><th>Dotaz</th><th>Esist</th><th>Diff</th><th>R.D.</th><th>A.D.</th><th>Riconseg</th><th>Trattenere</th><th>Nuova</th><th>Azioni</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="row-actions" style="margin-top:10px;">
+      <button id="btnValidate">Valida quadrature</button>
+      <button id="btnPreview">Anteprima bolle</button>
+      <button id="btnExport" class="primary">Genera Excel</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Output / Messaggi</h3>
+    <div id="output"></div>
+  </div>
+
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script>
+    const tbody = document.querySelector('#tbl tbody');
+    const output = document.getElementById('output');
+
+    const fields = ['descrizione','dotaz','esist','diff','rd','ad','riconseg','tratt','nuova'];
+
+    function addRow(data = {}) {
+      const tr = document.createElement('tr');
+      fields.forEach((f, idx) => {
+        const td = document.createElement('td');
+        const inp = document.createElement('input');
+        inp.dataset.key = f;
+        inp.value = data[f] ?? '';
+        if (idx > 0) inp.type = 'number';
+        td.appendChild(inp);
+        tr.appendChild(td);
+      });
+      const actions = document.createElement('td');
+      const del = document.createElement('button');
+      del.textContent = 'Elimina';
+      del.onclick = () => tr.remove();
+      actions.appendChild(del);
+      tr.appendChild(actions);
+      tbody.appendChild(tr);
+    }
+
+    function num(v) {
+      if (v === '' || v === null || v === undefined) return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function getRows() {
+      return [...tbody.querySelectorAll('tr')].map(tr => {
+        const obj = {};
+        tr.querySelectorAll('input').forEach(inp => {
+          obj[inp.dataset.key] = inp.dataset.key === 'descrizione' ? inp.value.trim() : num(inp.value);
+        });
+        return obj;
+      }).filter(r => r.descrizione);
+    }
+
+    function classify(row, officeMoves) {
+      const out = [];
+      const { ad, riconseg, rd, tratt, diff, descrizione } = row;
+      if (ad != null && riconseg != null) {
+        out.push(['AUMENTO DOTAZIONE', ad]);
+        if (diff != null && diff < 0) out.push(['REINTEGRO INVENTARIO', Math.abs(diff)]);
+      } else if (rd != null) {
+        if (diff != null && diff >= 0) {
+          if (tratt != null) out.push(['RITIRO DOTAZIONE', tratt]);
+          else out.push(['RITIRO DOTAZIONE', rd]);
+          if (diff > 0) out.push(['RITIRO INVENTARIO', diff]);
+        } else {
+          const trattenereFisico = tratt != null ? tratt : (rd + (diff ?? 0));
+          if (trattenereFisico > 0) out.push(['RITIRO DOTAZIONE', trattenereFisico]);
+          const scarico = rd - Math.max(0, trattenereFisico);
+          if (scarico > 0) officeMoves.push(`${descrizione} → Scarico da ufficio: ${scarico} pezzi`);
+        }
+      } else if (ad != null && riconseg == null) {
+        officeMoves.push(`${descrizione} → Aumento dotazione da ufficio: ${ad} pezzi`);
+        if (tratt != null) out.push(['RITIRO INVENTARIO', tratt]);
+      } else {
+        if (diff != null && diff > 0) out.push(['RITIRO INVENTARIO', diff]);
+        else if (diff != null && diff < 0) out.push(['REINTEGRO INVENTARIO', Math.abs(diff)]);
+      }
+      return out;
+    }
+
+    function validateRows(rows) {
+      const warns = [];
+      rows.forEach((r, i) => {
+        const idx = i + 1;
+        if (r.dotaz != null && r.ad != null && r.rd != null && r.nuova != null) {
+          if (r.dotaz + r.ad - r.rd !== r.nuova) warns.push(`Riga ${idx} (${r.descrizione}): N.capi + A.D. - R.D. ≠ Nuova`);
+        }
+        if (r.esist != null && r.riconseg != null && r.tratt != null && r.nuova != null) {
+          if (r.esist + r.riconseg - r.tratt !== r.nuova) warns.push(`Riga ${idx} (${r.descrizione}): Esistenza + Riconseg - Trattenere ≠ Nuova`);
+        }
+      });
+      return warns;
+    }
+
+    function preview() {
+      const rows = getRows();
+      const sections = {'AUMENTO DOTAZIONE':[], 'REINTEGRO INVENTARIO':[], 'RITIRO DOTAZIONE':[], 'RITIRO INVENTARIO':[]};
+      const office = [];
+      rows.forEach(r => classify(r, office).forEach(([s,q]) => sections[s].push({descrizione:r.descrizione, qty:q})));
+      output.innerHTML = '<pre>'+JSON.stringify(sections,null,2)+'</pre>' + (office.length ? `<div class="office">📋 Movimenti da ufficio:\n${office.join('\n')}</div>` : '');
+      return { sections, office, rows };
+    }
+
+    function exportExcel() {
+      const cliente = document.getElementById('cliente').value.trim();
+      const dateVal = document.getElementById('dataInventario').value;
+      if (!cliente || !dateVal) return alert('Compila cliente e data inventario');
+      const { sections, office } = preview();
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet([]);
+      ws['!cols'] = [ {wch:43.5}, ...Array(9).fill({wch:10}), {wch:18.4} ];
+
+      const d = new Date(dateVal + 'T00:00:00');
+      const gg = String(d.getDate()).padStart(2,'0');
+      const mm = String(d.getMonth()+1).padStart(2,'0');
+      const yyyy = d.getFullYear();
+
+      XLSX.utils.sheet_add_aoa(ws, [[null],[ 'DESCRIZIONE', `CLIENTE: ${cliente}`, null,null,null,null, `DATA: ${gg}/${mm}/${yyyy}`, null,null,null, 'TOTALE' ]], {origin:'A1'});
+      let r = 4;
+      ['AUMENTO DOTAZIONE', 'REINTEGRO INVENTARIO', 'RITIRO DOTAZIONE', 'RITIRO INVENTARIO'].forEach(sec => {
+        if (!sections[sec].length) return;
+        XLSX.utils.sheet_add_aoa(ws, [[sec]], {origin:`A${r}`}); r++;
+        sections[sec].forEach(item => {
+          const formula = `=${item.qty}-SUM(B${r}:J${r})`;
+          XLSX.utils.sheet_add_aoa(ws, [[item.descrizione,'','','','','','','','','',{f:formula.slice(1)}]], {origin:`A${r}`});
+          r++;
+        });
+        r++;
+      });
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Foglio1');
+      const clientFile = cliente.toUpperCase().replace(/\s+/g,'_');
+      const fileName = `${mm}_${gg}_${yyyy}_${clientFile}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+
+      if (office.length) {
+        output.innerHTML += `<div class="office" style="margin-top:8px;">📋 Movimenti da ufficio — ${cliente.toUpperCase()}:\n${office.join('\n')}</div>`;
+      }
+    }
+
+    document.getElementById('btnAdd').onclick = () => addRow();
+    document.getElementById('btnLoadJson').onclick = () => {
+      try {
+        const rows = JSON.parse(document.getElementById('jsonInput').value);
+        tbody.innerHTML = '';
+        rows.forEach(addRow);
+      } catch { alert('JSON non valido'); }
+    };
+    document.getElementById('btnValidate').onclick = () => {
+      const warns = validateRows(getRows());
+      output.innerHTML = warns.length ? '<ul>' + warns.map(w=>`<li>${w}</li>`).join('') + '</ul>' : 'Quadrature principali OK.';
+    };
+    document.getElementById('btnPreview').onclick = preview;
+    document.getElementById('btnExport').onclick = exportExcel;
+
+    addRow();
+  </script>
+</body>
+</html>
