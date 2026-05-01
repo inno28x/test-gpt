@@ -1,0 +1,364 @@
+ (cd "$(git rev-parse --show-toplevel)" && git apply --3way <<'EOF' 
+diff --git a/index.html b/index.html
+index cfcd8ac1fec39f48b6f1a86932dae29786d83a12..badb2565b9bdc5d11c08aa3f0a078098a2e29ad0 100644
+--- a/index.html
++++ b/index.html
+@@ -1,81 +1,86 @@
+ <!DOCTYPE html>
+ <html lang="it">
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+   <title>Inventari Lavanolo — Genera Bolle Excel</title>
+   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
++  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.5.136/build/pdf.min.mjs" type="module"></script>
++  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+   <style>
+     :root {
+       --primary:#1e40af; --primary-lt:#dbeafe;
+       --success:#15803d; --success-lt:#dcfce7;
+       --danger:#dc2626;  --danger-lt:#fee2e2;
+       --warn:#d97706;    --warn-lt:#fef3c7;
+       --info:#0369a1;    --info-lt:#e0f2fe;
+       --g50:#f9fafb; --g100:#f3f4f6; --g200:#e5e7eb;
+       --g300:#d1d5db; --g400:#9ca3af; --g600:#4b5563; --g700:#374151; --g900:#111827;
+       --radius:8px; --shadow:0 1px 3px rgba(0,0,0,.12);
+     }
+     *{box-sizing:border-box;margin:0;padding:0}
+     body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+       background:#eef2f7;color:var(--g900);font-size:14px;line-height:1.5;min-height:100vh}
+     /* ---- header ---- */
+     .app-header{background:var(--primary);color:#fff;padding:18px 28px}
+     .app-header h1{font-size:20px;font-weight:700;margin-bottom:2px}
+     .app-header p{opacity:.82;font-size:12px}
+     /* ---- layout ---- */
+     .container{max-width:1420px;margin:0 auto;padding:20px 20px 48px}
+     .card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);
+       border:1px solid var(--g200);padding:18px 22px;margin-bottom:14px}
+     .card-title{font-size:11px;font-weight:700;color:var(--g600);
+       text-transform:uppercase;letter-spacing:.06em;margin-bottom:14px}
+     /* ---- info row ---- */
+     .info-row{display:flex;gap:20px;flex-wrap:wrap}
+     .field-group{display:flex;flex-direction:column;gap:5px}
+     .field-group label{font-size:11px;font-weight:700;color:var(--g600);
+       text-transform:uppercase;letter-spacing:.04em}
+     .field-group input{padding:8px 11px;border:1px solid var(--g300);border-radius:6px;
+       font-size:14px;outline:none;transition:border-color .15s;min-width:200px}
+     .field-group input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(30,64,175,.1)}
+     /* ---- buttons ---- */
+     button{padding:7px 14px;border:none;border-radius:6px;font-size:13px;
+       font-weight:500;cursor:pointer;transition:all .15s}
+     .btn-primary{background:var(--primary);color:#fff}
+     .btn-primary:hover{background:#1d4ed8}
+     .btn-secondary{background:#fff;color:var(--g700);border:1px solid var(--g300)}
+     .btn-secondary:hover{background:var(--g50)}
+     .btn-danger-outline{background:#fff;color:var(--danger);border:1px solid var(--danger)}
+     .btn-danger-outline:hover{background:var(--danger-lt)}
+     .btn-process{background:var(--primary);color:#fff;font-size:15px;padding:13px 0;
+       width:100%;font-weight:700;border-radius:var(--radius);letter-spacing:.02em}
+     .btn-process:hover{background:#1d4ed8}
+     .btn-success-lg{background:var(--success);color:#fff;font-size:14px;
+       padding:10px 22px;font-weight:600}
+     .btn-success-lg:hover{background:#166534}
+     .btn-success-lg:disabled{background:var(--g400);cursor:not-allowed}
+     .tbl-actions{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
++    .file-label{display:inline-flex;align-items:center;padding:7px 14px;border-radius:6px;
++      font-size:13px;font-weight:500;cursor:pointer;background:#fff;color:var(--g700);border:1px solid var(--g300)}
++    .file-label:hover{background:var(--g50)}
+     /* ---- table ---- */
+     .table-wrapper{overflow-x:auto}
+     table{width:100%;border-collapse:collapse;font-size:12.5px}
+     thead th{background:var(--g100);border:1px solid var(--g300);
+       padding:7px 8px;text-align:center;font-size:11px;font-weight:700;
+       color:var(--g700);text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+     thead th.th-desc{text-align:left;min-width:280px}
+     tbody td{border:1px solid var(--g200);padding:3px 5px}
+     tbody tr:hover{background:var(--g50)}
+     .cell-inp{width:100%;border:none;background:transparent;text-align:center;
+       font-size:12.5px;padding:4px 3px;outline:none;color:var(--g900)}
+     .cell-inp:focus{background:var(--primary-lt);border-radius:3px}
+     .cell-inp.desc-inp{text-align:left;min-width:260px}
+     .cell-inp.diff-pos{color:var(--success);font-weight:600}
+     .cell-inp.diff-neg{color:var(--danger);font-weight:600}
+     .cell-inp.diff-zero{color:var(--g400)}
+     .btn-del{background:none;border:none;color:var(--g400);cursor:pointer;
+       padding:4px 8px;font-size:17px;transition:color .15s;line-height:1}
+     .btn-del:hover{color:var(--danger)}
+     /* ---- results ---- */
+     .results-section{margin-top:8px}
+     .alert{padding:12px 16px;border-radius:var(--radius);margin-bottom:10px;
+       font-size:13px;border-left:4px solid}
+     .alert strong{display:block;margin-bottom:4px}
+     .alert ul{margin-top:6px;padding-left:18px}
+@@ -153,50 +158,53 @@
+ </div>
+ 
+ <div class="container">
+ 
+   <!-- Info -->
+   <div class="card">
+     <div class="card-title">Informazioni inventario</div>
+     <div class="info-row">
+       <div class="field-group">
+         <label>Nome cliente</label>
+         <input id="cliente" type="text" placeholder="Es. PLAZA E DE RUSSIE">
+       </div>
+       <div class="field-group">
+         <label>Data inventario</label>
+         <input id="data-inv" type="date">
+       </div>
+     </div>
+   </div>
+ 
+   <!-- Table -->
+   <div class="card">
+     <div class="card-title">Articoli inventario</div>
+     <div class="tbl-actions">
+       <button class="btn-primary" onclick="addRow()">+ Aggiungi riga</button>
+       <button class="btn-secondary" onclick="openPaste()">📋 Incolla da Excel</button>
++      <label class="file-label">📄 Importa PDF
++        <input id="pdf-input" type="file" accept="application/pdf" class="hidden" onchange="importPdf(event)">
++      </label>
+       <button class="btn-danger-outline" onclick="clearAll()">🗑 Cancella tutto</button>
+     </div>
+     <div class="table-wrapper">
+       <table id="inv-tbl">
+         <thead>
+           <tr>
+             <th class="th-desc">DESCRIZIONE</th>
+             <th title="N. capi in carico">N. capi<br>in carico</th>
+             <th>Esistenza</th>
+             <th>Differenze</th>
+             <th title="Riduzione Dotazione">R.D.</th>
+             <th title="Aumento Dotazione">A.D.</th>
+             <th>Riconseg.</th>
+             <th>Trattenere</th>
+             <th>Nuova<br>dotazione</th>
+             <th style="width:34px"></th>
+           </tr>
+         </thead>
+         <tbody id="inv-body"></tbody>
+       </table>
+     </div>
+   </div>
+ 
+   <!-- Process -->
+   <button class="btn-process" onclick="processInventory()">▶ Elabora inventario e genera anteprima</button>
+@@ -206,50 +214,51 @@
+ 
+ </div><!-- /container -->
+ 
+ <!-- Paste modal -->
+ <div id="paste-modal" class="modal-ov hidden">
+   <div class="modal-box">
+     <h3>Incolla dati da Excel / Google Sheets</h3>
+     <p class="hint">
+       Copia le righe dal foglio (senza intestazione) e incollale qui sotto.<br>
+       Colonne attese nell'ordine:<br>
+       <code>DESCRIZIONE</code> <code>N. capi in carico</code> <code>Esistenza</code>
+       <code>Differenze</code> <code>R.D.</code> <code>A.D.</code>
+       <code>Riconseg.</code> <code>Trattenere</code> <code>Nuova dotazione</code>
+     </p>
+     <textarea id="paste-area" placeholder="Incolla qui (Ctrl+V / Cmd+V)…"></textarea>
+     <div class="modal-actions">
+       <button class="btn-secondary" onclick="closePaste()">Annulla</button>
+       <button class="btn-primary" onclick="importPaste()">Importa</button>
+     </div>
+   </div>
+ </div>
+ 
+ <script>
+ // ─── state ───────────────────────────────────────────────────────────────────
+ let rowId = 0;
++let pdfjsLib = null;
+ 
+ // ─── helpers ─────────────────────────────────────────────────────────────────
+ function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+ function pn(v){ if(v===null||v===undefined||String(v).trim()==='') return null; const n=parseFloat(String(v).replace(',','.')); return isNaN(n)?null:n; }
+ 
+ function updateDiffStyle(inp){
+   const v=parseFloat(inp.value);
+   inp.classList.remove('diff-pos','diff-neg','diff-zero');
+   if(inp.value===''||isNaN(v)) return;
+   if(v>0) inp.classList.add('diff-pos');
+   else if(v<0) inp.classList.add('diff-neg');
+   else inp.classList.add('diff-zero');
+ }
+ 
+ // ─── row management ──────────────────────────────────────────────────────────
+ function addRow(data={}){
+   const id=++rowId;
+   const tr=document.createElement('tr');
+   tr.id='row-'+id;
+ 
+   // pre-calc diff if not provided but dotaz/esist are
+   let initDiff=data.diff;
+   if(initDiff===undefined||initDiff===null){
+     const d=pn(data.dotaz), e=pn(data.esist);
+     if(d!==null && e!==null) initDiff=e-d;
+@@ -563,31 +572,162 @@ async function generateExcel(sections,cliente,dateIta,filename){
+ function openPaste(){ document.getElementById('paste-modal').classList.remove('hidden'); setTimeout(()=>document.getElementById('paste-area').focus(),50); }
+ function closePaste(){ document.getElementById('paste-modal').classList.add('hidden'); document.getElementById('paste-area').value=''; }
+ 
+ function importPaste(){
+   const text=document.getElementById('paste-area').value.trim();
+   if(!text) return;
+   let count=0;
+   for(const line of text.split('\n')){
+     if(!line.trim()) continue;
+     const cols=line.split('\t');
+     const pv=i=>{ const s=(cols[i]||'').trim(); if(!s) return undefined; const n=parseFloat(s.replace(',','.')); return isNaN(n)?undefined:n; };
+     addRow({ desc:(cols[0]||'').trim(), dotaz:pv(1), esist:pv(2), diff:pv(3), rd:pv(4), ad:pv(5), riconseg:pv(6), tratt:pv(7), nuova:pv(8) });
+     count++;
+   }
+   closePaste();
+   if(count) toast(`${count} rig${count===1?'a':'he'} importat${count===1?'a':'e'} con successo.`);
+ }
+ 
+ function toast(msg){
+   const t=document.createElement('div');
+   t.className='toast'; t.textContent=msg;
+   document.body.appendChild(t);
+   setTimeout(()=>t.remove(),3000);
+ }
+ 
++async function loadPdfJs(){
++  if(pdfjsLib) return pdfjsLib;
++  pdfjsLib = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.5.136/build/pdf.min.mjs');
++  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.5.136/build/pdf.worker.min.mjs';
++  return pdfjsLib;
++}
++
++function toNumOrUndef(v){
++  if(v===undefined||v===null) return undefined;
++  const n=parseFloat(String(v).replace(',','.'));
++  return isNaN(n)?undefined:n;
++}
++
++function parsePdfLine(line){
++  const raw=(line||'').replace(/\u00A0/g,' ').trim();
++  if(!raw) return null;
++
++  // elimina possibili intestazioni/rumore OCR
++  const upper=raw.toUpperCase();
++  if(upper.includes('DESCRIZIONE') || upper.includes('DOTAZIONE') || upper.includes('ESISTENZA')) return null;
++
++  // Tentativo 1 (più preciso): split colonne con 2+ spazi / tab
++  const cols=raw.split(/\t+|\s{2,}/).map(s=>s.trim()).filter(Boolean);
++  if(cols.length>=3){
++    const tailNums=[];
++    for(let i=cols.length-1;i>=1;i--){
++      const n=toNumOrUndef(cols[i]);
++      if(n===undefined) break;
++      tailNums.unshift(n);
++    }
++    if(tailNums.length>=2){
++      const desc=cols.slice(0, cols.length-tailNums.length).join(' ').trim();
++      if(desc){
++        return {
++          desc,
++          dotaz:tailNums[0],
++          esist:tailNums[1],
++          diff:tailNums[2],
++          rd:tailNums[3],
++          ad:tailNums[4],
++          riconseg:tailNums[5],
++          tratt:tailNums[6],
++          nuova:tailNums[7]
++        };
++      }
++    }
++  }
++
++  // Tentativo 2 (fallback): regex numeri con descrizione iniziale
++  const cleaned=raw.replace(/\s+/g,' ');
++  const matches=[...cleaned.matchAll(/-?\d+(?:[.,]\d+)?/g)];
++  if(matches.length<2) return null;
++  const desc=cleaned.slice(0,matches[0].index).trim();
++  if(!desc) return null;
++  const nums=matches.map(m=>toNumOrUndef(m[0])).filter(n=>n!==undefined);
++  return {
++    desc,
++    dotaz:nums[0],
++    esist:nums[1],
++    diff:nums[2],
++    rd:nums[3],
++    ad:nums[4],
++    riconseg:nums[5],
++    tratt:nums[6],
++    nuova:nums[7]
++  };
++}
++
++function preprocessCanvasForHandwriting(srcCanvas){
++  const out=document.createElement('canvas');
++  out.width=srcCanvas.width;
++  out.height=srcCanvas.height;
++  const sctx=srcCanvas.getContext('2d');
++  const dctx=out.getContext('2d');
++  const img=sctx.getImageData(0,0,srcCanvas.width,srcCanvas.height);
++  const px=img.data;
++
++  for(let i=0;i<px.length;i+=4){
++    const r=px[i], g=px[i+1], b=px[i+2];
++    // grayscale + contrast boost per scritto a mano/scansioni
++    let y=0.299*r+0.587*g+0.114*b;
++    y=(y-128)*1.6+128; // contrasto
++    y=Math.max(0,Math.min(255,y));
++    // binarizzazione morbida
++    const bw=y>175?255:0;
++    px[i]=px[i+1]=px[i+2]=bw;
++  }
++  dctx.putImageData(img,0,0);
++  return out;
++}
++
++async function importPdf(event){
++  const file=event.target.files?.[0];
++  if(!file) return;
++  try{
++    toast('Elaborazione PDF in corso…');
++    const { getDocument } = await loadPdfJs();
++    const arrBuf=await file.arrayBuffer();
++    const pdf=await getDocument({data:arrBuf}).promise;
++    let imported=0;
++
++    for(let p=1;p<=pdf.numPages;p++){
++      const page=await pdf.getPage(p);
++      const viewport=page.getViewport({scale:2});
++      const canvas=document.createElement('canvas');
++      canvas.width=viewport.width;
++      canvas.height=viewport.height;
++      const ctx=canvas.getContext('2d');
++      await page.render({canvasContext:ctx,viewport}).promise;
++      const ocrCanvas=preprocessCanvasForHandwriting(canvas);
++      const { data:{ text } } = await Tesseract.recognize(ocrCanvas,'ita+eng',{
++        tessedit_pageseg_mode: '6',
++        preserve_interword_spaces: '1'
++      });
++
++      for(const rawLine of text.split('\n')){
++        const parsed=parsePdfLine(rawLine);
++        if(!parsed) continue;
++        addRow(parsed);
++        imported++;
++      }
++    }
++    toast(imported?`Importate ${imported} righe dal PDF.`:'Nessuna riga riconosciuta dal PDF.');
++  }catch(err){
++    console.error(err);
++    alert('Errore durante import PDF: '+err.message);
++  }finally{
++    event.target.value='';
++  }
++}
++
+ // ─── init ─────────────────────────────────────────────────────────────────────
+ document.getElementById('data-inv').value=new Date().toISOString().split('T')[0];
+ addRow(); addRow(); addRow();
+ </script>
+ </body>
+ </html>
+ 
+EOF
+)
